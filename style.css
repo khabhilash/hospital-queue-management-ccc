@@ -1,0 +1,128 @@
+const API_URL = '/api/patients';
+
+// DOM Elements
+const addPatientForm = document.getElementById('addPatientForm');
+const queueBody = document.getElementById('queueBody');
+const emptyQueueMsg = document.getElementById('emptyQueueMsg');
+const callNextBtn = document.getElementById('callNextBtn');
+const currentPatientAlert = document.getElementById('currentPatientAlert');
+const servingName = document.getElementById('servingName');
+const servingProblem = document.getElementById('servingProblem');
+
+// Format date nicely
+function formatDate(dateString) {
+    const date = new Date(dateString);
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// Get priority label and class
+function getPriorityInfo(priorityNum) {
+    switch(priorityNum) {
+        case 1: return { label: 'Low', class: 'priority-1' };
+        case 2: return { label: 'Medium', class: 'priority-2' };
+        case 3: return { label: 'High', class: 'priority-3' };
+        case 4: return { label: 'Emergency', class: 'priority-4' };
+        default: return { label: 'Unknown', class: 'priority-1' };
+    }
+}
+
+// Fetch and render queue
+async function loadQueue() {
+    try {
+        const response = await fetch(`${API_URL}/queue`);
+        const patients = await response.json();
+        
+        queueBody.innerHTML = '';
+        
+        if (patients.length === 0) {
+            emptyQueueMsg.classList.remove('hidden');
+            document.getElementById('queueTable').classList.add('hidden');
+            return;
+        }
+
+        emptyQueueMsg.classList.add('hidden');
+        document.getElementById('queueTable').classList.remove('hidden');
+
+        patients.forEach((patient, index) => {
+            const tr = document.createElement('tr');
+            if (patient.priority === 4) {
+                tr.classList.add('emergency-row');
+            }
+            
+            const pInfo = getPriorityInfo(patient.priority);
+            
+            tr.innerHTML = `
+                <td>#${index + 1}</td>
+                <td><strong>${patient.name}</strong></td>
+                <td>${patient.age}</td>
+                <td>${patient.problem}</td>
+                <td><span class="badge ${pInfo.class}">${pInfo.label}</span></td>
+                <td>${formatDate(patient.createdAt)}</td>
+            `;
+            
+            queueBody.appendChild(tr);
+        });
+    } catch (error) {
+        console.error('Error loading queue:', error);
+    }
+}
+
+// Add patient
+addPatientForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const name = document.getElementById('name').value;
+    const age = document.getElementById('age').value;
+    const problem = document.getElementById('problem').value;
+    const priority = document.getElementById('priority').value;
+    
+    try {
+        const response = await fetch(`${API_URL}/add`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ name, age, problem, priority })
+        });
+        
+        if (response.ok) {
+            addPatientForm.reset();
+            loadQueue();
+        }
+    } catch (error) {
+        console.error('Error adding patient:', error);
+        alert('Failed to add patient');
+    }
+});
+
+// Call next patient
+callNextBtn.addEventListener('click', async () => {
+    try {
+        const response = await fetch(`${API_URL}/serve`, {
+            method: 'POST'
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            
+            // Show currently serving
+            servingName.textContent = data.patient.name;
+            servingProblem.textContent = data.patient.problem;
+            currentPatientAlert.classList.remove('hidden');
+            
+            // Auto hide after 10 seconds
+            setTimeout(() => {
+                currentPatientAlert.classList.add('hidden');
+            }, 10000);
+            
+            loadQueue();
+        } else if (response.status === 404) {
+            alert('Queue is empty!');
+        }
+    } catch (error) {
+        console.error('Error calling next patient:', error);
+    }
+});
+
+// Initial load
+loadQueue();
